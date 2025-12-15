@@ -1,0 +1,181 @@
+service: crud-serverless-ticket
+
+provider:
+  name: aws
+  runtime: nodejs18.x
+  region: us-east-2
+  stage: dev
+  profile: default
+
+  environment:
+    TABLE_NAME: ${self:service}-${sls:stage}-tickets
+    IS_OFFLINE: ${env:IS_OFFLINE, 'false'}
+
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:PutItem
+            - dynamodb:GetItem
+            - dynamodb:UpdateItem
+            - dynamodb:Query
+            - dynamodb:Scan        # ✅ 🔥 ESTE ES EL ÚNICO CAMBIO
+          Resource: "*"
+
+  httpApi:
+    cors:
+      allowedOrigins:
+        - "*"
+      allowedHeaders:
+        - Content-Type
+        - Authorization
+      allowedMethods:
+        - GET
+        - POST
+        - PATCH
+        - OPTIONS
+
+plugins:
+  - serverless-offline
+  - serverless-dynamodb-local
+
+package:
+  individually: true
+  patterns:
+    - "*/**"
+
+custom:
+  dynamodb:
+    stages:
+      - dev
+    start:
+      port: 8001
+      inMemory: true
+      migrate: true
+      seed: false
+      convertEmptyValues: true
+      noStart: false
+      sharedDb: true
+
+resources:
+  Resources:
+    TicketsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:service}-${sls:stage}-tickets
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: pk
+            AttributeType: S
+          - AttributeName: sk
+            AttributeType: S
+        KeySchema:
+          - AttributeName: pk
+            KeyType: HASH
+          - AttributeName: sk
+            KeyType: RANGE
+        GlobalSecondaryIndexes:
+          - IndexName: sk-index
+            KeySchema:
+              - AttributeName: sk
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+
+functions:
+
+  # =========================
+  # 🎟️ TICKETS (USER)
+  # =========================
+
+  get-ticket:
+    handler: getTicket/handler.getTicket
+    package:
+      patterns:
+        - "getTicket/handler.js"
+    events:
+      - httpApi:
+          path: /users/{userId}/tickets
+          method: GET
+
+  create-ticket:
+    handler: createTicket/handler.createTicket
+    package:
+      patterns:
+        - "createTicket/handler.js"
+    events:
+      - httpApi:
+          path: /ticket
+          method: POST
+
+  update-ticket:
+    handler: updateTicket/handler.updateTicket
+    package:
+      patterns:
+        - "updateTicket/handler.js"
+    events:
+      - httpApi:
+          path: /ticket/update/{id}
+          method: PATCH
+
+
+  # =========================
+  # 👤 USERS
+  # =========================
+
+  create-user:
+    handler: createUser/handler.createUser
+    package:
+      patterns:
+        - "createUser/handler.js"
+    events:
+      - httpApi:
+          path: /user
+          method: POST
+
+  login-user:
+    handler: loginUser/handler.loginUser
+    package:
+      patterns:
+        - "loginUser/handler.js"
+    events:
+      - httpApi:
+          path: /login
+          method: POST
+
+
+  # =========================
+  # 🛡️ ADMIN
+  # =========================
+
+  update-user:
+    handler: updateUser/handler.updateUser
+    package:
+      patterns:
+        - "updateUser/handler.js"
+    events:
+      - httpApi:
+          path: /admin/user/{userId}
+          method: PATCH
+
+  get-all-tickets:
+    handler: getAllTickets/handler.getAllTickets
+    package:
+      patterns:
+        - "getAllTickets/handler.js"
+    events:
+      - httpApi:
+          path: /admin/tickets
+          method: GET
+
+  # ✅ NUEVO: TODOS LOS USUARIOS (ADMIN)
+  get-all-users:
+    handler: getAllUsers/handler.getAllUsers
+    package:
+      patterns:
+        - "getAllUsers/handler.js"
+    events:
+      - httpApi:
+          path: /admin/users
+          method: GET
